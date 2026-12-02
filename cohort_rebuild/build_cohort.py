@@ -57,12 +57,13 @@ def find_file(pattern):
 
 def read_auto(pattern):
     f = find_file(pattern)
-    for enc in ("utf-8", "latin-1"):
+    for enc in ("utf-8-sig", "latin-1"):      # utf-8-sig removes a BOM at the start of the first column name
         try:
             with open(f, "r", encoding=enc) as fh:
                 first = fh.readline()
             sep = ";" if first.count(";") > first.count(",") else ","
             df = pd.read_csv(f, sep=sep, decimal="," if sep == ";" else ".", encoding=enc, low_memory=False)
+            df.columns = [str(c).replace("\ufeff", "").strip().strip('"').strip() for c in df.columns]
             print(f"Read {f.name}: {len(df)} rows (sep '{sep}', {enc})")
             return df
         except UnicodeDecodeError:
@@ -97,7 +98,11 @@ Labuitslag = read_auto(r"^BloodcountsPE_Labuitslag\.csv$")
 MedDiag = read_auto(r"^BloodcountsPE_MedischeDiagnose\.csv$")
 Probleem = read_auto(r"^BloodcountsPE_Probleemlijst\.csv$")
 Patient = read_auto(r"^BloodcountsPE_Patient_UitgifteSelectie\.csv$")
-Deduce_ids = read_auto(r"^BloodcountsPE_DeDuceNotitie.*\.csv$")[["BeeldvormingsonderzoekOrderId"]]   # report text not kept
+Deduce = read_auto(r"^BloodcountsPE_DeDuceNotitie.*\.csv$")
+if "BeeldvormingsonderzoekOrderId" not in Deduce.columns:
+    raise KeyError("Column 'BeeldvormingsonderzoekOrderId' not in the DeDuce file. Columns found: " + str(list(Deduce.columns)))
+Deduce_ids = Deduce[["BeeldvormingsonderzoekOrderId"]]   # report text not kept
+del Deduce
 Labeled = pd.read_excel(find_file(r"^LABELEN.*\.xlsx$"))
 
 # ------------------------------ COHORT SELECTION -----------------------------
