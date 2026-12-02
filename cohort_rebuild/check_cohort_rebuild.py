@@ -77,6 +77,10 @@ for c, lab in [("d_dimeer48H", "D-dimer within window"), ("creatinine", "creatin
                ("leeftijd", "age"), ("Geslacht", "sex")]:
     if c in new.columns:
         add(f"  {lab} available", pct(new[c].notna().sum(), n))
+for c in ["Geslacht", "Patientklasse", "Ziekenhuislocatie"]:
+    if c in new.columns:
+        add(f"  {c} (pipeline expects Man/Vrouw for sex)" if c == "Geslacht" else f"  {c}",
+            dict(new[c].astype(str).value_counts(dropna=False)), key=True)
 if "D_dimer_assay" in new.columns:
     add("  D-dimer assay", dict(new["D_dimer_assay"].astype(str).value_counts(dropna=False)), key=True)
 if "Startmoment_Beeldvorming" in new.columns:
