@@ -34,7 +34,11 @@ ASSAY_SWITCH = pd.Timestamp("2020-03-03")   # VUmc Tinaquant before, Innovance a
 RANK_DISCRETE = ["CBC+DIFF+RET+PLT-F+WPC", "CBC+DIFF+RET+PLT-F", "CBC+DIFF+RET+WPC", "CBC+DIFF+PLT-F+WPC",
                  "CBC+DIFF+RET", "CBC+DIFF+PLT-F", "CBC+DIFF+WPC", "CBC+DIFF", "CBC+RET+PLT-F", "CBC+RET",
                  "CBC+PLT-F", "CBC", "FREE SELECT+PLT-F", "FREE SELECT+WPC", "FREE SELECT"]
+FBC_SIDE = "both"        # "both" = FBC before or after the scan; "before" = only samples taken before (or at) the scan
 # -----------------------------------------------------------------------------
+# settings can be overridden by sweep_fbc_window.py (it runs this file with runpy and a dict OVERRIDE)
+for _k, _v in globals().get("OVERRIDE", {}).items():
+    globals()[_k] = _v
 
 if IN_DIR is None:
     root = tk.Tk()
@@ -96,38 +100,42 @@ def nearest(df, keys, absdelta):
 
 
 # --------------------------------- LOAD -------------------------------------
-Order = read_auto(r"^BloodcountsPE_Beeldvormingsonderzoek.*\.csv$")
-Labs = read_auto(r"^BloodcountsPE_LabFullBloodCount_ExtraCheck\.csv$")
-Labuitslag = read_auto(r"^BloodcountsPE_Labuitslag\.csv$")
-MedDiag = read_auto(r"^BloodcountsPE_MedischeDiagnose\.csv$")
-Probleem = read_auto(r"^BloodcountsPE_Probleemlijst\.csv$")
-Patient = read_auto(r"^BloodcountsPE_Patient_UitgifteSelectie\.csv$")
-Deduce = read_auto(r"^BloodcountsPE_DeDuceNotitie.*\.csv$")
-Labeled = pd.read_excel(find_file(r"^LABELEN.*\.xlsx$"))
-Labeled.columns = [str(c).strip() for c in Labeled.columns]
-if "BeeldvormingsonderzoekOrderId" not in Labeled.columns and "BeeldvormingsonderzoekOrder_PK" in Labeled.columns:
-    Labeled = Labeled.rename(columns={"BeeldvormingsonderzoekOrder_PK": "BeeldvormingsonderzoekOrderId"})
+if "_PRELOAD" in globals():     # tables already loaded by sweep_fbc_window.py
+    Order, Labs, Labuitslag, MedDiag, Probleem, Patient, Labeled, Deduce_ids = (
+        _PRELOAD[k] for k in ["Order", "Labs", "Labuitslag", "MedDiag", "Probleem", "Patient", "Labeled", "Deduce_ids"])
+else:
+    Order = read_auto(r"^BloodcountsPE_Beeldvormingsonderzoek.*\.csv$")
+    Labs = read_auto(r"^BloodcountsPE_LabFullBloodCount_ExtraCheck\.csv$")
+    Labuitslag = read_auto(r"^BloodcountsPE_Labuitslag\.csv$")
+    MedDiag = read_auto(r"^BloodcountsPE_MedischeDiagnose\.csv$")
+    Probleem = read_auto(r"^BloodcountsPE_Probleemlijst\.csv$")
+    Patient = read_auto(r"^BloodcountsPE_Patient_UitgifteSelectie\.csv$")
+    Deduce = read_auto(r"^BloodcountsPE_DeDuceNotitie.*\.csv$")
+    Labeled = pd.read_excel(find_file(r"^LABELEN.*\.xlsx$"))
+    Labeled.columns = [str(c).strip() for c in Labeled.columns]
+    if "BeeldvormingsonderzoekOrderId" not in Labeled.columns and "BeeldvormingsonderzoekOrder_PK" in Labeled.columns:
+        Labeled = Labeled.rename(columns={"BeeldvormingsonderzoekOrder_PK": "BeeldvormingsonderzoekOrderId"})
 
-# check all required columns at once (column NAMES only are shown, no patient data)
-REQUIRED = {
-    "Order": (Order, ["BeeldvormingsonderzoekOrderId", "Pseudo_id", "Orderopdracht", "Startmoment"]),
-    "Labs (ExtraCheck)": (Labs, ["Pseudo_id", "OnderzoeksDatum", "OnderzoeksTijd", "MonsterId", "Discrete"]),
-    "Labuitslag": (Labuitslag, ["Pseudo_id", "Bepaling", "MateriaalAfnameDatumTijd", "UitslagNumeriek"]),
-    "MedischeDiagnose": (MedDiag, ["Pseudo_id", "DiagnoseCode", "DiagnoseContactDatum"]),
-    "Probleemlijst": (Probleem, ["Pseudo_id", "DiagnoseCode", "Constateringsdatum"]),
-    "Patient_UitgifteSelectie": (Patient, ["Pseudo_id", "MonsterId", "Geslacht"]),
-    "DeDuce": (Deduce, ["BeeldvormingsonderzoekOrderId"]),
-    "LABELEN (xlsx)": (Labeled, ["BeeldvormingsonderzoekOrderId"]),
-}
-problems = []
-for name, (frame, cols) in REQUIRED.items():
-    miss = [c for c in cols if c not in frame.columns]
-    if miss:
-        problems.append(f"{name}: missing {miss}\n    columns found (first 60): {list(frame.columns)[:60]}")
-if problems:
-    raise KeyError("Required columns missing:\n  " + "\n  ".join(problems))
-Deduce_ids = Deduce[["BeeldvormingsonderzoekOrderId"]]   # report text not kept
-del Deduce
+    # check all required columns at once (column NAMES only are shown, no patient data)
+    REQUIRED = {
+        "Order": (Order, ["BeeldvormingsonderzoekOrderId", "Pseudo_id", "Orderopdracht", "Startmoment"]),
+        "Labs (ExtraCheck)": (Labs, ["Pseudo_id", "OnderzoeksDatum", "OnderzoeksTijd", "MonsterId", "Discrete"]),
+        "Labuitslag": (Labuitslag, ["Pseudo_id", "Bepaling", "MateriaalAfnameDatumTijd", "UitslagNumeriek"]),
+        "MedischeDiagnose": (MedDiag, ["Pseudo_id", "DiagnoseCode", "DiagnoseContactDatum"]),
+        "Probleemlijst": (Probleem, ["Pseudo_id", "DiagnoseCode", "Constateringsdatum"]),
+        "Patient_UitgifteSelectie": (Patient, ["Pseudo_id", "MonsterId", "Geslacht"]),
+        "DeDuce": (Deduce, ["BeeldvormingsonderzoekOrderId"]),
+        "LABELEN (xlsx)": (Labeled, ["BeeldvormingsonderzoekOrderId"]),
+    }
+    problems = []
+    for name, (frame, cols) in REQUIRED.items():
+        miss = [c for c in cols if c not in frame.columns]
+        if miss:
+            problems.append(f"{name}: missing {miss}\n    columns found (first 60): {list(frame.columns)[:60]}")
+    if problems:
+        raise KeyError("Required columns missing:\n  " + "\n  ".join(problems))
+    Deduce_ids = Deduce[["BeeldvormingsonderzoekOrderId"]]   # report text not kept
+    del Deduce
 
 # ------------------------------ COHORT SELECTION -----------------------------
 log_n("All imaging orders in the extract", Order)
@@ -140,10 +148,11 @@ print("FBC rows with an unreadable date/time:", int(Labs["lab_dt"].isna().sum())
 
 pairs = ct[["BeeldvormingsonderzoekOrderId", "Pseudo_id", "Startmoment"]].merge(
     Labs[["Pseudo_id", "lab_dt"]], on="Pseudo_id")
-pairs = pairs[((pairs["lab_dt"] - pairs["Startmoment"]).abs() <= pd.Timedelta(hours=FBC_WINDOW_H))]
+_gap = pairs["lab_dt"] - pairs["Startmoment"]
+pairs = pairs[(_gap.abs() <= pd.Timedelta(hours=FBC_WINDOW_H)) & ((_gap <= pd.Timedelta(0)) if FBC_SIDE == "before" else True)]
 ct = ct[ct["BeeldvormingsonderzoekOrderId"].isin(pairs["BeeldvormingsonderzoekOrderId"])]
 del pairs
-log_n(f"With an FBC sample within {FBC_WINDOW_H} h", ct)
+log_n(f"With an FBC sample within {FBC_WINDOW_H} h ({FBC_SIDE})", ct)
 
 ct = ct[ct["BeeldvormingsonderzoekOrderId"].isin(Deduce_ids["BeeldvormingsonderzoekOrderId"])]
 log_n("With a DeDuce report", ct)
@@ -175,7 +184,7 @@ cohort = Labs.merge(ct, on="Pseudo_id", suffixes=(".x", ".y"))
 cohort["delta_uur"] = (cohort["lab_dt"] - cohort["Startmoment"]).dt.total_seconds() / 3600
 cohort["abs_delta_uur"] = cohort["delta_uur"].abs()
 cohort["rangorde_discrete"] = cohort["Discrete"].map({k: i + 1 for i, k in enumerate(RANK_DISCRETE)})
-cohort = cohort[cohort["abs_delta_uur"] <= FBC_WINDOW_H]
+cohort = cohort[(cohort["abs_delta_uur"] <= FBC_WINDOW_H) & ((cohort["delta_uur"] <= 0) if FBC_SIDE == "before" else True)]
 cohort = nearest(cohort, ["MonsterId"], cohort["abs_delta_uur"])            # each FBC to one scan only
 order_cols = ["rangorde_discrete", "abs_delta_uur"] if TIE_BREAK == "nearest" else ["rangorde_discrete"]
 cohort = (cohort.sort_values(order_cols, kind="stable", na_position="last")   # best FBC per scan (panel rank, then nearest in time)
