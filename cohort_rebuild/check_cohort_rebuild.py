@@ -100,8 +100,21 @@ if old is not None:
         for c in ["d_dimeer48H", "creatinine", "leeftijd"]:
             if c in old.columns and c in new.columns:
                 m = new[[ID, c]].merge(old[[ID, c]], on=ID, suffixes=("_new", "_old"))
-                diff = ~np.isclose(m[c + "_new"].astype(float), m[c + "_old"].astype(float), equal_nan=True)
-                add(f"  {c}: differs between new and old (scans in both)", pct(diff.sum(), len(m)))
+                x = pd.to_numeric(m[c + "_new"], errors="coerce")
+                y = pd.to_numeric(m[c + "_old"], errors="coerce")
+                both = x.notna() & y.notna()
+                diff = both & ~np.isclose(x, y, rtol=1e-6, atol=1e-6)
+                add(f"  {c}: both missing / only NEW missing / only OLD missing",
+                    f"{int((x.isna() & y.isna()).sum())} / {int((x.isna() & y.notna()).sum())} / {int((x.notna() & y.isna()).sum())}")
+                add(f"  {c}: both present, equal / different", f"{int((both & ~diff).sum())} / {int(diff.sum())}")
+                if diff.any():
+                    d = (x - y)[diff]
+                    add(f"  {c}: difference when different: median |diff| / 95th percentile",
+                        f"{d.abs().median():.3f} / {d.abs().quantile(0.95):.3f}")
+        if "MonsterId" in old.columns and "MonsterId" in new.columns:
+            mm = new[[ID, "MonsterId"]].merge(old[[ID, "MonsterId"]], on=ID, suffixes=("_new", "_old"))
+            same = (mm["MonsterId_new"].astype(str) == mm["MonsterId_old"].astype(str))
+            add("  same FBC sample (MonsterId) linked to the scan", pct(same.sum(), len(mm)))
     cols["in_old"] = pd.Series(cols.index.isin(old.columns), index=cols.index)
     only_old = [c for c in old.columns if c not in new.columns]
     add("  columns only in OLD (n)", len(only_old))

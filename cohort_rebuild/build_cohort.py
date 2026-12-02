@@ -212,7 +212,8 @@ cohort = cohort.merge(so, on="BeeldvormingsonderzoekOrderId", how="left")
 # --------------------------------- D-DIMER -----------------------------------
 dd = Labuitslag[Labuitslag["Bepaling"] == "D-dimeren"].copy()
 dd["MateriaalAfnameDatumTijd"] = dt(dd["MateriaalAfnameDatumTijd"])
-dd = dd[["Pseudo_id", "MateriaalAfnameDatumTijd", "UitslagNumeriek"]].rename(columns={"UitslagNumeriek": "D_dimeer_val"})
+dd_cols = ["Pseudo_id", "MateriaalAfnameDatumTijd", "UitslagNumeriek"] + (["AanvragendeZiekenhuisLocatie"] if "AanvragendeZiekenhuisLocatie" in dd.columns else [])
+dd = dd[dd_cols].rename(columns={"UitslagNumeriek": "D_dimeer_val", "AanvragendeZiekenhuisLocatie": "D_dimeer_locatie"})
 dd["D_dimeer_val"] = pd.to_numeric(dd["D_dimeer_val"], errors="coerce")
 cohort = cohort.merge(dd, on="Pseudo_id", how="left")
 cohort["delta_uur_d_dimer"] = (cohort["MateriaalAfnameDatumTijd"] - cohort["Startmoment_Beeldvorming"]).dt.total_seconds() / 3600
@@ -262,11 +263,12 @@ cohort = cohort.merge(cc[["Pseudo_id", "Startmoment_Beeldvorming", "creatinine",
 
 # ----------------------------- D-DIMER ASSAY ----------------------------------
 # NaN when the scan has no D-dimer (the original R script labelled those "Siemens Innovance").
-loc_col = "AanvragendeZiekenhuisLocatie"
-if loc_col not in cohort.columns:
-    cands = [c for c in cohort.columns if c.startswith(loc_col)]
-    print(f"WARNING: '{loc_col}' not found; candidates: {cands}")
-    loc_col = cands[0] if cands else None
+# hospital where the D-dimer was requested (from the D-dimer record itself); the original script used the Order table's hospital column
+loc_col = "D_dimeer_locatie" if "D_dimeer_locatie" in cohort.columns else ("AanvragendeZiekenhuisLocatie" if "AanvragendeZiekenhuisLocatie" in cohort.columns else None)
+if loc_col is None:
+    raise KeyError("No hospital column for the D-dimer assay (D_dimeer_locatie / AanvragendeZiekenhuisLocatie)")
+print(f"D-dimer assay uses column '{loc_col}'; values (counts):")
+print(cohort[loc_col].astype(str).value_counts(dropna=False).to_string())
 t_dd = cohort["MateriaalAfnameDatumTijd"]
 vumc_old = (cohort[loc_col].astype(str).str.upper().str.strip() == "VUMC") & (t_dd < ASSAY_SWITCH) if loc_col else False
 cohort["D_dimer_assay"] = np.where(t_dd.isna(), None, np.where(vumc_old, "VUmc Tinaquant", "Siemens Innovance"))
