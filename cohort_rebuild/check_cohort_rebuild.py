@@ -16,9 +16,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-NEW_CSV = None   # None = a file dialog opens
+NEW_CSV = r"C:\Users\Max.Reijers\Desktop\Analyse 2-12\rebuild_output\Cohort_rebuild.csv"   # None = a file dialog opens
 VERBOSE = False  # False = short output (about 25 lines); True = everything
-OLD_CSV = None   # None = a file dialog opens (Cancel = skip the comparison)
+OLD_CSV = r"C:\Users\Max.Reijers\Desktop\CohortMLgeslacht.csv"   # None = a file dialog opens (Cancel = skip the comparison)
 ID = "BeeldvormingsonderzoekOrderId"
 PE = "PE_according_to_all_sources"
 
@@ -119,6 +119,16 @@ if old is not None:
                     d = (x - y)[diff]
                     add(f"  {c}: difference when different: median |diff| / 95th percentile",
                         f"{d.abs().median():.3f} / {d.abs().quantile(0.95):.3f}")
+        # is the scan time identical in the two deliveries?
+        if "Startmoment_Beeldvorming" in new.columns and "Startmoment_Beeldvorming" in old.columns:
+            t = new[[ID, "Startmoment_Beeldvorming"]].merge(old[[ID, "Startmoment_Beeldvorming"]], on=ID, suffixes=("_new", "_old"))
+            tn = pd.to_datetime(t["Startmoment_Beeldvorming_new"], errors="coerce")
+            to = pd.to_datetime(t["Startmoment_Beeldvorming_old"], errors="coerce")
+            dh = (tn - to).dt.total_seconds() / 3600
+            add("  scan time: identical / differs (scans in both)", f"{int((dh.abs() < 1e-6).sum())} / {int((dh.abs() >= 1e-6).sum())}")
+            if (dh.abs() >= 1e-6).any():
+                d = dh[dh.abs() >= 1e-6]
+                add("  scan time when different (hours new - old): median / min / max", f"{d.median():.1f} / {d.min():.1f} / {d.max():.1f}")
         if "MonsterId" in old.columns and "MonsterId" in new.columns:
             mm = new[[ID, "MonsterId"]].merge(old[[ID, "MonsterId"]], on=ID, suffixes=("_new", "_old"))
             same = (mm["MonsterId_new"].astype(str) == mm["MonsterId_old"].astype(str))
