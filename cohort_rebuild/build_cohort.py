@@ -114,7 +114,7 @@ REQUIRED = {
     "Labuitslag": (Labuitslag, ["Pseudo_id", "Bepaling", "MateriaalAfnameDatumTijd", "UitslagNumeriek"]),
     "MedischeDiagnose": (MedDiag, ["Pseudo_id", "DiagnoseCode", "DiagnoseContactDatum"]),
     "Probleemlijst": (Probleem, ["Pseudo_id", "DiagnoseCode", "Constateringsdatum"]),
-    "Patient_UitgifteSelectie": (Patient, ["Pseudo_id", "MonsterId", "LeefJaarBijBeeldvorming", "LeefMaandBijBeeldvorming", "Geslacht"]),
+    "Patient_UitgifteSelectie": (Patient, ["Pseudo_id", "MonsterId", "Geslacht"]),
     "DeDuce": (Deduce, ["BeeldvormingsonderzoekOrderId"]),
     "LABELEN (xlsx)": (Labeled, ["BeeldvormingsonderzoekOrderId"]),
 }
@@ -222,10 +222,29 @@ front = ["d_dimeer48H", "delta_uur_d_dimer"]
 cohort = cohort[front + [c for c in cohort.columns if c not in front]]
 
 # ---------------------------------- AGE --------------------------------------
-cohort = cohort.drop(columns=[c for c in ["LeefJaarBijBeeldvorming", "LeefMaandBijBeeldvorming", "leeftijd"] if c in cohort.columns])
-age = Patient[["MonsterId", "LeefJaarBijBeeldvorming", "LeefMaandBijBeeldvorming"]].drop_duplicates("MonsterId")
-cohort = cohort.merge(age, on="MonsterId", how="left")
-cohort["leeftijd"] = cohort["LeefJaarBijBeeldvorming"] + cohort["LeefMaandBijBeeldvorming"] / 12
+cohort = cohort.drop(columns=[c for c in ["LeefJaarBijBeeldvorming", "LeefMaandBijBeeldvorming", "LeefJaarBijOpname",
+                                          "LeefMaandBijOpname", "OpnameMoment", "leeftijd"] if c in cohort.columns])
+if {"LeefJaarBijBeeldvorming", "LeefMaandBijBeeldvorming"} <= set(Patient.columns):
+    age = Patient[["MonsterId", "LeefJaarBijBeeldvorming", "LeefMaandBijBeeldvorming"]].drop_duplicates("MonsterId")
+    cohort = cohort.merge(age, on="MonsterId", how="left")
+    cohort["leeftijd"] = cohort["LeefJaarBijBeeldvorming"] + cohort["LeefMaandBijBeeldvorming"] / 12
+    print("Age: age at imaging from Patient_UitgifteSelectie")
+else:
+    # this delivery only has the age at ADMISSION: age at imaging = age at admission + time from admission to scan
+    need = ["MonsterId", "LeefJaarBijOpname", "LeefMaandBijOpname", "OpnameMoment"]
+    miss = [c for c in need if c not in Patient.columns]
+    if miss:
+        raise KeyError(f"Patient_UitgifteSelectie: no age columns found (missing {miss}); columns: {list(Patient.columns)}")
+    age = Patient[need].drop_duplicates("MonsterId").copy()
+    age["OpnameMoment"] = dt(age["OpnameMoment"])
+    cohort = cohort.merge(age, on="MonsterId", how="left")
+    age_adm = pd.to_numeric(cohort["LeefJaarBijOpname"], errors="coerce") + pd.to_numeric(cohort["LeefMaandBijOpname"], errors="coerce") / 12
+    shift_y = (cohort["Startmoment_Beeldvorming"] - cohort["OpnameMoment"]).dt.total_seconds() / (365.25 * 86400)
+    cohort["leeftijd"] = age_adm + shift_y.fillna(0)
+    print("Age: DERIVED = age at admission + time from admission to scan (this delivery has no age at imaging)")
+    print(f"  scans with age: {int(cohort['leeftijd'].notna().sum())} of {len(cohort)}; "
+          f"with an admission time (shift applied): {int(shift_y.notna().sum())}; "
+          f"median |shift| years = {shift_y.abs().median():.2f}, 95th percentile = {shift_y.abs().quantile(0.95):.2f}")
 
 # -------------------------------- CREATININE ----------------------------------
 cr = Labuitslag[Labuitslag["Bepaling"] == "Kreatinine"][["Pseudo_id", "MateriaalAfnameDatumTijd", "UitslagNumeriek"]].copy()
