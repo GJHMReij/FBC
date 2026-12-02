@@ -62,8 +62,8 @@ for col in ["NotitieContactId", "LaatsteversieNotitieContactId"]:
 
 print("\nLINK B: scan date  ==  report date key (LaatstGewijzigd_Datum_BKey), same patient")
 st = pd.to_datetime(ct["Startmoment"], errors="coerce")
-ct["k_date"] = st.dt.strftime("%Y%m%d")
-dd["k_date"] = norm(dd["LaatstGewijzigd_Datum_BKey"])
+ct["k_date"] = st.dt.strftime("%Y-%m-%d")
+dd["k_date"] = norm(dd["LaatstGewijzigd_Datum_BKey"]).str.slice(0, 10)
 print("  example of the BKey format (one value):", dd["k_date"].dropna().iloc[0] if dd["k_date"].notna().any() else "n/a")
 keys = set(zip(dd["k_pid"], dd["k_date"]))
 hit = [(a, b) in keys for a, b in zip(ct["k_pid"], ct["k_date"])]
@@ -82,5 +82,31 @@ print("  LABELEN columns:", list(lab.columns)[:12])
 if "BeeldvormingsonderzoekOrderId" in lab.columns:
     c = set(norm(lab["BeeldvormingsonderzoekOrderId"]))
     print(f"  LABELEN order IDs: {len(c)}   of which in DeDuce PK: {len(c & b)}")
+print("\nLINK C: LABELEN scan (Pseudo_id + PatientContactID)  ->  Order table (gives Startmoment and Orderopdracht)")
+lab["k_pid"] = norm(lab["Pseudo_id"])
+lab["k_ctc"] = norm(lab["PatientContactID"])
+print(f"  LABELEN rows: {len(lab)}   unique order IDs: {lab['BeeldvormingsonderzoekOrderId'].nunique()}")
+for c in ["OrderId_1_Beeldvorming", "OrderId_2_Beeldvorming"]:
+    if c in lab.columns:
+        same = (norm(lab[c]) == norm(lab["BeeldvormingsonderzoekOrderId"])).sum()
+        print(f"  {c}: not empty {int(lab[c].notna().sum())}, equal to BeeldvormingsonderzoekOrderId {int(same)}")
+order["k_pid"] = norm(order["Pseudo_id"])
+order["k_ctc"] = norm(order["PatientContactID"])
+for label, keys in [("Pseudo_id + PatientContactID", ["k_pid", "k_ctc"])]:
+    cnt = order.groupby(keys).size().rename("n_order").reset_index()
+    m = lab.merge(cnt, on=keys, how="left")
+    print(f"  via {label}: LABELEN scans found in Order: {int(m['n_order'].notna().sum())} of {len(lab)}; "
+          f"exactly 1 Order row: {int((m['n_order'] == 1).sum())}; 2 or more: {int((m['n_order'] >= 2).sum())}")
+# stricter: also the same patient class and an imaging order of a CT type
+order["k_cls"] = order["Patientklasse"].astype(str).str.strip().str.lower()
+lab["k_cls"] = lab["Patientklasse"].astype(str).str.strip().str.lower()
+oc = order[order["Orderopdracht"].isin(SCAN_TYPES)]
+cnt2 = oc.groupby(["k_pid", "k_ctc", "k_cls"]).size().rename("n_order").reset_index()
+m2 = lab.merge(cnt2, on=["k_pid", "k_ctc", "k_cls"], how="left")
+print(f"  via Pseudo_id + PatientContactID + Patientklasse, CT orders only: found {int(m2['n_order'].notna().sum())} of {len(lab)}; "
+      f"exactly 1: {int((m2['n_order'] == 1).sum())}; 2 or more: {int((m2['n_order'] >= 2).sum())}")
+print("  Orderopdracht of the matched Order rows (counts):")
+mm = lab.merge(oc[["k_pid", "k_ctc", "k_cls", "Orderopdracht"]], on=["k_pid", "k_ctc", "k_cls"], how="inner")
+print(mm["Orderopdracht"].value_counts().to_string())
 print("=" * 90)
 print("Copy everything above and paste it in the chat (counts only).")
