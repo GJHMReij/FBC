@@ -105,8 +105,25 @@ cnt2 = oc.groupby(["k_pid", "k_ctc", "k_cls"]).size().rename("n_order").reset_in
 m2 = lab.merge(cnt2, on=["k_pid", "k_ctc", "k_cls"], how="left")
 print(f"  via Pseudo_id + PatientContactID + Patientklasse, CT orders only: found {int(m2['n_order'].notna().sum())} of {len(lab)}; "
       f"exactly 1: {int((m2['n_order'] == 1).sum())}; 2 or more: {int((m2['n_order'] >= 2).sum())}")
-print("  Orderopdracht of the matched Order rows (counts):")
-mm = lab.merge(oc[["k_pid", "k_ctc", "k_cls", "Orderopdracht"]], on=["k_pid", "k_ctc", "k_cls"], how="inner")
-print(mm["Orderopdracht"].value_counts().to_string())
+print("\nLINK D: disambiguate with the order type (DeDuce OrderOpdrachtOmschrijving vs Order Orderopdracht)")
+dd["k_id"] = norm(dd["BeeldvormingsonderzoekOrder_PK"])
+lab["k_id"] = norm(lab["BeeldvormingsonderzoekOrderId"])
+desc = dd.drop_duplicates("k_id")[["k_id", "OrderOpdrachtOmschrijving"]].rename(columns={"OrderOpdrachtOmschrijving": "desc_dd"})
+lab2 = lab[["k_id", "k_pid", "k_ctc", "k_cls"]].merge(desc, on="k_id", how="left")
+print("  DeDuce OrderOpdrachtOmschrijving of the LABELEN scans (top 8):")
+print(lab2["desc_dd"].astype(str).value_counts().head(8).to_string())
+print("  Order.Orderopdracht of the CT orders (top 8):")
+print(oc["Orderopdracht"].astype(str).value_counts().head(8).to_string())
+lab2["k_type"] = lab2["desc_dd"].astype(str).str.strip().str.upper()
+oc2 = oc[["k_pid", "k_ctc", "k_cls", "Orderopdracht"]].copy()
+oc2["k_type"] = oc2["Orderopdracht"].astype(str).str.strip().str.upper()
+print("  descriptions that equal an Order.Orderopdracht text exactly:",
+      int(lab2["k_type"].isin(set(oc2["k_type"])).sum()), "of", len(lab2))
+for label, keys in [("Pseudo_id + PatientContactID + order type", ["k_pid", "k_ctc", "k_type"]),
+                    ("Pseudo_id + PatientContactID + Patientklasse + order type", ["k_pid", "k_ctc", "k_cls", "k_type"])]:
+    c = oc2.groupby(keys).size().rename("n_order").reset_index()
+    mm = lab2.merge(c, on=keys, how="left")
+    print(f"  via {label}: found {int(mm['n_order'].notna().sum())} of {len(lab2)}; "
+          f"exactly 1: {int((mm['n_order'] == 1).sum())}; 2 or more: {int((mm['n_order'] >= 2).sum())}")
 print("=" * 90)
 print("Copy everything above and paste it in the chat (counts only).")
