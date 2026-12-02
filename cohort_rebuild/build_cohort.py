@@ -26,6 +26,7 @@ DDIMER_WINDOW_H = 48     # D-dimer within this many hours (original R script: 50
 CREAT_WINDOW_H = 48
 PE_WINDOW_DAYS = 90      # I26 diagnosis within +/- this many days of the scan
 MIN_GAP_DAYS = 30        # minimum days between scans of the same patient
+PANEL_RANK = "complete"  # best FBC panel per scan: "complete" = most complete panel first (original: with RET/PLT-F/WPC before CBC+DIFF); "diff" = any panel with a differential first, then CBC only (RET/PLT-F/WPC are not used by the models)
 TIE_BREAK = "nearest"   # best FBC panel per scan; ties: "nearest" = closest in time (deterministic), "file_order" = first row in the file (original script)
 GAP_MODE = "previous"    # "previous" = gap to the previous scan in the series (original script)
                          # "kept"     = gap to the last scan that was KEPT (strictly "at least 1 month apart")
@@ -191,6 +192,10 @@ cohort = Labs.merge(ct, on="Pseudo_id", suffixes=(".x", ".y"))
 cohort["delta_uur"] = (cohort["lab_dt"] - cohort["Startmoment"]).dt.total_seconds() / 3600
 cohort["abs_delta_uur"] = cohort["delta_uur"].abs()
 cohort["rangorde_discrete"] = cohort["Discrete"].map({k: i + 1 for i, k in enumerate(RANK_DISCRETE)})
+if PANEL_RANK == "diff":
+    _d = cohort["Discrete"].astype(str)
+    cohort["rangorde_discrete"] = np.where(cohort["rangorde_discrete"].isna(), np.nan,
+                                           np.where(_d.str.contains("DIFF"), 1, np.where(_d.str.startswith("CBC"), 2, 3)))
 cohort = cohort[(cohort["abs_delta_uur"] <= FBC_WINDOW_H) & ((cohort["delta_uur"] <= 0) if FBC_SIDE == "before" else True)]
 cohort = nearest(cohort, ["MonsterId"], cohort["abs_delta_uur"])            # each FBC to one scan only
 order_cols = ["rangorde_discrete", "abs_delta_uur"] if TIE_BREAK == "nearest" else ["rangorde_discrete"]
