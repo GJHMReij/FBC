@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 NEW_CSV = None   # None = a file dialog opens
+VERBOSE = False  # False = short output (about 25 lines); True = everything
 OLD_CSV = None   # None = a file dialog opens (Cancel = skip the comparison)
 ID = "BeeldvormingsonderzoekOrderId"
 PE = "PE_according_to_all_sources"
@@ -46,9 +47,13 @@ old = read(old_path) if old_path else None
 rows = []
 
 
-def add(label, value):
+KEY = False
+
+
+def add(label, value, key=False):
     rows.append((label, value))
-    print(f"{label:<62}{value}")
+    if VERBOSE or key or KEY:
+        print(f"{label:<62}{value}")
 
 
 def pct(x, n):
@@ -57,7 +62,7 @@ def pct(x, n):
 
 n = len(new)
 print("=" * 90)
-add("NEW cohort: scans", n)
+add("NEW cohort: scans", n, key=True)
 if ID in new.columns:
     add("  unique scan IDs", new[ID].nunique())
     add("  duplicate scan IDs (should be 0)", int(new[ID].duplicated().sum()))
@@ -73,18 +78,19 @@ for c, lab in [("d_dimeer48H", "D-dimer within window"), ("creatinine", "creatin
     if c in new.columns:
         add(f"  {lab} available", pct(new[c].notna().sum(), n))
 if "D_dimer_assay" in new.columns:
-    add("  D-dimer assay", dict(new["D_dimer_assay"].astype(str).value_counts(dropna=False)))
+    add("  D-dimer assay", dict(new["D_dimer_assay"].astype(str).value_counts(dropna=False)), key=True)
 if "Startmoment_Beeldvorming" in new.columns:
     d = pd.to_datetime(new["Startmoment_Beeldvorming"], errors="coerce")
     add("  scan period", f"{d.min():%Y-%m-%d} to {d.max():%Y-%m-%d}")
 
-if "script8000" in new.columns and "LE_definitief" in new.columns:
+if VERBOSE and "script8000" in new.columns and "LE_definitief" in new.columns:
     print("\nscript8000 (rows) x LE_definitief (columns):")
     print(pd.crosstab(new["script8000"].astype(str), new["LE_definitief"].astype(str), dropna=False))
 
 cols = pd.DataFrame({"in_new": pd.Series(True, index=new.columns)})
 cols["new_missing_%"] = (100 * new.isna().mean()).round(1)
 cols["new_dtype"] = new.dtypes.astype(str)
+KEY = True
 if old is not None:
     print("=" * 90)
     add("OLD cohort: scans", len(old))
@@ -95,8 +101,10 @@ if old is not None:
         add("  only in OLD", len(b - a))
         both = new[[ID, PE]].merge(old[[ID, PE]], on=ID, suffixes=("_new", "_old")) if PE in old.columns and PE in new.columns else None
         if both is not None:
-            print("\n" + PE + ": NEW (rows) x OLD (columns), scans in both:")
-            print(pd.crosstab(both[PE + "_new"].astype(str), both[PE + "_old"].astype(str), dropna=False))
+            bn, bo = both[PE + "_new"].astype(str), both[PE + "_old"].astype(str)
+            add("  PE (ICD-10) new/old: ja/ja, ja/nee, nee/ja, nee/nee",
+                f"{int(((bn == 'Ja') & (bo == 'Ja')).sum())} / {int(((bn == 'Ja') & (bo == 'Nee')).sum())} / "
+                f"{int(((bn == 'Nee') & (bo == 'Ja')).sum())} / {int(((bn == 'Nee') & (bo == 'Nee')).sum())}")
         for c in ["d_dimeer48H", "creatinine", "leeftijd"]:
             if c in old.columns and c in new.columns:
                 m = new[[ID, c]].merge(old[[ID, c]], on=ID, suffixes=("_new", "_old"))
@@ -145,5 +153,5 @@ if old is not None:
 columns = cols
 summary = pd.DataFrame(rows, columns=["check", "value"])
 print("=" * 90)
-print("Variables for the Variable Explorer: new, old, summary, columns")
+print("Variables for the Variable Explorer: new, old, summary, columns. Set VERBOSE = True for all details.")
 print("Copy everything above and paste it in the chat (counts only).")
