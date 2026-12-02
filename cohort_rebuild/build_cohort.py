@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 # ------------------------------- SETTINGS -----------------------------------
-IN_DIR = None            # None = a folder dialog opens
+IN_DIR = r"C:\Users\Max.Reijers\Desktop\Analyse 2-12"   # None = a folder dialog opens
 OUT_DIR = None           # None = <IN_DIR>/rebuild_output
 FBC_WINDOW_H = 48        # FBC sample within this many hours of the scan
 DDIMER_WINDOW_H = 48     # D-dimer within this many hours (original R script: 50)
