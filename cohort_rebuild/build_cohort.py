@@ -35,6 +35,13 @@ RANK_DISCRETE = ["CBC+DIFF+RET+PLT-F+WPC", "CBC+DIFF+RET+PLT-F", "CBC+DIFF+RET+W
                  "CBC+DIFF+RET", "CBC+DIFF+PLT-F", "CBC+DIFF+WPC", "CBC+DIFF", "CBC+RET+PLT-F", "CBC+RET",
                  "CBC+PLT-F", "CBC", "FREE SELECT+PLT-F", "FREE SELECT+WPC", "FREE SELECT"]
 FBC_SIDE = "both"        # "both" = FBC before or after the scan; "before" = only samples taken before (or at) the scan
+EXTRA_LAB_WINDOW_H = 24  # CRP / troponin / NT-proBNP: nearest result within this many hours ...
+EXTRA_LAB_SIDE = "before"  # ... "before" = only BEFORE or at the scan (avoids labs ordered because of the PE diagnosis); "both" = either side
+EXTRA_LABS = {           # column name: (Bepaling names, expected unit)
+    "CRP": (["CRP", "CRP (CRPR)"], "mg/L"),
+    "troponine_hs": (["TroponineT hs", "Troponine T hs"], "ng/L"),   # hs-troponin T only (older non-hs assay in ug/L is not used)
+    "ntprobnp": (["NT-proBNP", "NT-Pro BNP (EBNP)"], "ng/L"),
+}
 # -----------------------------------------------------------------------------
 # settings can be overridden by sweep_fbc_window.py (it runs this file with runpy and a dict OVERRIDE)
 for _k, _v in globals().get("OVERRIDE", {}).items():
@@ -288,6 +295,27 @@ cc = nearest(cc, ["Pseudo_id", "Startmoment_Beeldvorming"], cc["delta_uur_creat"
 cohort = cohort.drop(columns=[c for c in ["creatinine", "delta_uur_creat"] if c in cohort.columns])
 cohort = cohort.merge(cc[["Pseudo_id", "Startmoment_Beeldvorming", "creatinine", "delta_uur_creat"]],
                       on=["Pseudo_id", "Startmoment_Beeldvorming"], how="left")
+
+# ------------------------- EXTRA LABS (CRP, hs-troponin T, NT-proBNP) -----------------------
+bnorm = Labuitslag["Bepaling"].astype(str).str.strip().str.lower()
+for col, (names, unit) in EXTRA_LABS.items():
+    lab_ = Labuitslag[bnorm.isin([n.lower() for n in names])].copy()
+    units = lab_["UitslagEenheid"].astype(str).str.strip()
+    print(f"{col}: units in the data (counts): {dict(units.value_counts())}")
+    lab_ = lab_[units.str.lower() == unit.lower()].copy()
+    lab_["t"] = dt(lab_["MateriaalAfnameDatumTijd"])
+    lab_["v"] = pd.to_numeric(lab_["UitslagNumeriek"], errors="coerce")
+    lab_ = lab_.dropna(subset=["t", "v"])
+    jj = cohort[["Pseudo_id", "Startmoment_Beeldvorming"]].drop_duplicates().merge(lab_[["Pseudo_id", "t", "v"]], on="Pseudo_id", how="left")
+    jj["dh"] = (jj["t"] - jj["Startmoment_Beeldvorming"]).dt.total_seconds() / 3600
+    ok = jj["dh"].abs() <= EXTRA_LAB_WINDOW_H
+    if EXTRA_LAB_SIDE == "before":
+        ok = ok & (jj["dh"] <= 0)
+    jj = nearest(jj[ok], ["Pseudo_id", "Startmoment_Beeldvorming"], jj.loc[ok, "dh"].abs())
+    jj = jj.rename(columns={"v": col, "dh": col + "_delta_uur"})[["Pseudo_id", "Startmoment_Beeldvorming", col, col + "_delta_uur"]]
+    cohort = cohort.drop(columns=[c for c in [col, col + "_delta_uur"] if c in cohort.columns]).merge(
+        jj, on=["Pseudo_id", "Startmoment_Beeldvorming"], how="left")
+    print(f"  {col}: available for {int(cohort[col].notna().sum())} of {len(cohort)} scans ({100 * cohort[col].notna().mean():.1f}%)")
 
 # ----------------------------- D-DIMER ASSAY ----------------------------------
 # NaN when the scan has no D-dimer (the original R script labelled those "Siemens Innovance").
