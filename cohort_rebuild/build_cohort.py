@@ -64,6 +64,9 @@ def read_auto(pattern):
             sep = ";" if first.count(";") > first.count(",") else ","
             df = pd.read_csv(f, sep=sep, decimal="," if sep == ";" else ".", encoding=enc, low_memory=False)
             df.columns = [str(c).replace("\ufeff", "").strip().strip('"').strip() for c in df.columns]
+            if "BeeldvormingsonderzoekOrderId" not in df.columns and "BeeldvormingsonderzoekOrder_PK" in df.columns:
+                df = df.rename(columns={"BeeldvormingsonderzoekOrder_PK": "BeeldvormingsonderzoekOrderId"})
+                print("  (column BeeldvormingsonderzoekOrder_PK used as BeeldvormingsonderzoekOrderId)")
             print(f"Read {f.name}: {len(df)} rows (sep '{sep}', {enc})")
             return df
         except UnicodeDecodeError:
@@ -99,11 +102,31 @@ MedDiag = read_auto(r"^BloodcountsPE_MedischeDiagnose\.csv$")
 Probleem = read_auto(r"^BloodcountsPE_Probleemlijst\.csv$")
 Patient = read_auto(r"^BloodcountsPE_Patient_UitgifteSelectie\.csv$")
 Deduce = read_auto(r"^BloodcountsPE_DeDuceNotitie.*\.csv$")
-if "BeeldvormingsonderzoekOrderId" not in Deduce.columns:
-    raise KeyError("Column 'BeeldvormingsonderzoekOrderId' not in the DeDuce file. Columns found: " + str(list(Deduce.columns)))
+Labeled = pd.read_excel(find_file(r"^LABELEN.*\.xlsx$"))
+Labeled.columns = [str(c).strip() for c in Labeled.columns]
+if "BeeldvormingsonderzoekOrderId" not in Labeled.columns and "BeeldvormingsonderzoekOrder_PK" in Labeled.columns:
+    Labeled = Labeled.rename(columns={"BeeldvormingsonderzoekOrder_PK": "BeeldvormingsonderzoekOrderId"})
+
+# check all required columns at once (column NAMES only are shown, no patient data)
+REQUIRED = {
+    "Order": (Order, ["BeeldvormingsonderzoekOrderId", "Pseudo_id", "Orderopdracht", "Startmoment"]),
+    "Labs (ExtraCheck)": (Labs, ["Pseudo_id", "OnderzoeksDatum", "OnderzoeksTijd", "MonsterId", "Discrete"]),
+    "Labuitslag": (Labuitslag, ["Pseudo_id", "Bepaling", "MateriaalAfnameDatumTijd", "UitslagNumeriek"]),
+    "MedischeDiagnose": (MedDiag, ["Pseudo_id", "DiagnoseCode", "DiagnoseContactDatum"]),
+    "Probleemlijst": (Probleem, ["Pseudo_id", "DiagnoseCode", "Constateringsdatum"]),
+    "Patient_UitgifteSelectie": (Patient, ["Pseudo_id", "MonsterId", "LeefJaarBijBeeldvorming", "LeefMaandBijBeeldvorming", "Geslacht"]),
+    "DeDuce": (Deduce, ["BeeldvormingsonderzoekOrderId"]),
+    "LABELEN (xlsx)": (Labeled, ["BeeldvormingsonderzoekOrderId"]),
+}
+problems = []
+for name, (frame, cols) in REQUIRED.items():
+    miss = [c for c in cols if c not in frame.columns]
+    if miss:
+        problems.append(f"{name}: missing {miss}\n    columns found (first 60): {list(frame.columns)[:60]}")
+if problems:
+    raise KeyError("Required columns missing:\n  " + "\n  ".join(problems))
 Deduce_ids = Deduce[["BeeldvormingsonderzoekOrderId"]]   # report text not kept
 del Deduce
-Labeled = pd.read_excel(find_file(r"^LABELEN.*\.xlsx$"))
 
 # ------------------------------ COHORT SELECTION -----------------------------
 log_n("All imaging orders in the extract", Order)
