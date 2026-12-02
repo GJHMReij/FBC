@@ -66,7 +66,7 @@ for title, models, req in [("MODELS 1 AND 2: all scans", [1], False), ("MODELS 3
              ("after removing scans without a Ja/Nee outcome", sel["n_after_outcome"])]
     cur = sel["n_after_outcome"] - sel.get("n_outpatient", 0)
     steps.append(("after excluding outpatient scans", cur))
-    if require_ddimer:
+    if req:
         cur -= sel.get("n_no_ddimer", 0)
         steps.append(("after excluding scans without a D-dimer", cur))
     cur -= sel.get("n_bad_date", 0)
