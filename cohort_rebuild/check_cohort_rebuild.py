@@ -115,6 +115,29 @@ if old is not None:
             mm = new[[ID, "MonsterId"]].merge(old[[ID, "MonsterId"]], on=ID, suffixes=("_new", "_old"))
             same = (mm["MonsterId_new"].astype(str) == mm["MonsterId_old"].astype(str))
             add("  same FBC sample (MonsterId) linked to the scan", pct(same.sum(), len(mm)))
+        # why does the linked FBC sample differ? (scans in both, different MonsterId)
+        need = ["MonsterId", "Discrete", "abs_delta_uur"]
+        if all(c in new.columns and c in old.columns for c in need):
+            f = new[[ID] + need].merge(old[[ID] + need], on=ID, suffixes=("_new", "_old"))
+            f = f[f["MonsterId_new"].astype(str) != f["MonsterId_old"].astype(str)]
+            an = pd.to_numeric(f["abs_delta_uur_new"], errors="coerce")
+            ao = pd.to_numeric(f["abs_delta_uur_old"], errors="coerce")
+            add("  different FBC sample: scans", len(f))
+            add("    same Discrete panel in new and old", int((f["Discrete_new"].astype(str) == f["Discrete_old"].astype(str)).sum()))
+            add("    NEW sample closer in time / OLD closer / equal",
+                f"{int((an < ao - 1e-9).sum())} / {int((ao < an - 1e-9).sum())} / {int(((an - ao).abs() <= 1e-9).sum())}")
+            add("    median hours from the scan: NEW / OLD", f"{an.median():.1f} / {ao.median():.1f}")
+        # why does creatinine differ? (both present, different value)
+        if all(c in new.columns and c in old.columns for c in ["creatinine", "delta_uur_creat"]):
+            g = new[[ID, "creatinine", "delta_uur_creat"]].merge(old[[ID, "creatinine", "delta_uur_creat"]], on=ID, suffixes=("_new", "_old"))
+            x = pd.to_numeric(g["creatinine_new"], errors="coerce"); y = pd.to_numeric(g["creatinine_old"], errors="coerce")
+            g = g[x.notna() & y.notna() & ~np.isclose(x, y, rtol=1e-6, atol=1e-6)]
+            dn = pd.to_numeric(g["delta_uur_creat_new"], errors="coerce").abs()
+            do = pd.to_numeric(g["delta_uur_creat_old"], errors="coerce").abs()
+            add("  creatinine differs: scans", len(g))
+            add("    NEW sample closer in time / OLD closer / equal",
+                f"{int((dn < do - 1e-9).sum())} / {int((do < dn - 1e-9).sum())} / {int(((dn - do).abs() <= 1e-9).sum())}")
+            add("    median hours from the scan: NEW / OLD", f"{dn.median():.1f} / {do.median():.1f}")
     cols["in_old"] = pd.Series(cols.index.isin(old.columns), index=cols.index)
     only_old = [c for c in old.columns if c not in new.columns]
     add("  columns only in OLD (n)", len(only_old))

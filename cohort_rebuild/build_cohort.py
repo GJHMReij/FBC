@@ -247,6 +247,23 @@ else:
           f"with an admission time (shift applied): {int(shift_y.notna().sum())}; "
           f"median |shift| years = {shift_y.abs().median():.2f}, 95th percentile = {shift_y.abs().quantile(0.95):.2f}")
 
+# fallback for scans whose FBC sample (MonsterId) is not in Patient_UitgifteSelectie: estimate the patient's birth date
+# from ALL admission rows of the same patient (admission time - age at admission) and use it for the age at imaging
+if "LeefJaarBijOpname" in Patient.columns and "OpnameMoment" in Patient.columns:
+    pr = Patient[["Pseudo_id", "LeefJaarBijOpname", "LeefMaandBijOpname", "OpnameMoment"]].copy()
+    pr["age_adm"] = pd.to_numeric(pr["LeefJaarBijOpname"], errors="coerce") + pd.to_numeric(pr["LeefMaandBijOpname"], errors="coerce") / 12
+    pr["OpnameMoment"] = dt(pr["OpnameMoment"])
+    pr = pr.dropna(subset=["age_adm", "OpnameMoment"])
+    pr["birth_ns"] = (pr["OpnameMoment"] - pd.to_timedelta(pr["age_adm"] * 365.25, unit="D")).astype("int64")
+    birth = pd.to_datetime(pr.groupby("Pseudo_id")["birth_ns"].median()).rename("birth_est")
+    miss_before = int(cohort["leeftijd"].isna().sum())
+    cohort = cohort.merge(birth, left_on="Pseudo_id", right_index=True, how="left")
+    fill = cohort["leeftijd"].isna() & cohort["birth_est"].notna()
+    cohort.loc[fill, "leeftijd"] = (cohort.loc[fill, "Startmoment_Beeldvorming"] - cohort.loc[fill, "birth_est"]).dt.total_seconds() / (365.25 * 86400)
+    cohort = cohort.drop(columns="birth_est")
+    print(f"Age fallback via the patient's other admission rows: {miss_before} missing before, {int(fill.sum())} filled, "
+          f"{int(cohort['leeftijd'].isna().sum())} still missing")
+
 # -------------------------------- CREATININE ----------------------------------
 cr = Labuitslag[Labuitslag["Bepaling"] == "Kreatinine"][["Pseudo_id", "MateriaalAfnameDatumTijd", "UitslagNumeriek"]].copy()
 cr = cr.rename(columns={"UitslagNumeriek": "creatinine"})
