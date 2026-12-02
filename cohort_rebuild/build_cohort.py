@@ -26,6 +26,7 @@ DDIMER_WINDOW_H = 48     # D-dimer within this many hours (original R script: 50
 CREAT_WINDOW_H = 48
 PE_WINDOW_DAYS = 90      # I26 diagnosis within +/- this many days of the scan
 MIN_GAP_DAYS = 30        # minimum days between scans of the same patient
+TIE_BREAK = "nearest"   # best FBC panel per scan; ties: "nearest" = closest in time (deterministic), "file_order" = first row in the file (original script)
 GAP_MODE = "previous"    # "previous" = gap to the previous scan in the series (original script)
                          # "kept"     = gap to the last scan that was KEPT (strictly "at least 1 month apart")
 SCAN_TYPES = ["CTA LONGEMBOLIE", "CT THORAX MET CONTRAST"]
@@ -176,7 +177,8 @@ cohort["abs_delta_uur"] = cohort["delta_uur"].abs()
 cohort["rangorde_discrete"] = cohort["Discrete"].map({k: i + 1 for i, k in enumerate(RANK_DISCRETE)})
 cohort = cohort[cohort["abs_delta_uur"] <= FBC_WINDOW_H]
 cohort = nearest(cohort, ["MonsterId"], cohort["abs_delta_uur"])            # each FBC to one scan only
-cohort = (cohort.sort_values("rangorde_discrete", kind="stable", na_position="last")   # best FBC per scan
+order_cols = ["rangorde_discrete", "abs_delta_uur"] if TIE_BREAK == "nearest" else ["rangorde_discrete"]
+cohort = (cohort.sort_values(order_cols, kind="stable", na_position="last")   # best FBC per scan (panel rank, then nearest in time)
                 .drop_duplicates(subset="scan_id", keep="first").sort_index().reset_index(drop=True))
 log_n("Scans with a linked FBC (analysis cohort before outcome)", cohort)
 
