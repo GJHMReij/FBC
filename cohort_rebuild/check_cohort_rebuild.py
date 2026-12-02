@@ -1,0 +1,113 @@
+"""
+Check the rebuilt cohort in Spyder (F5). Run on MyDRE.
+
+After running, these variables appear in the Variable Explorer (double-click to open as a table):
+  new       the rebuilt cohort (Cohort_rebuild.csv)
+  old       the cohort the models currently use (CohortMLgeslacht.csv), if found
+  summary   one row per check (counts only)
+  columns   column-by-column comparison of new and old (present, missing %, dtype)
+
+The printed output contains counts and percentages only; copy-paste that block into the chat.
+"""
+import tkinter as tk
+from tkinter import filedialog
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+NEW_CSV = None   # None = a file dialog opens
+OLD_CSV = None   # None = a file dialog opens (Cancel = skip the comparison)
+ID = "BeeldvormingsonderzoekOrderId"
+PE = "PE_according_to_all_sources"
+
+
+def pick(title):
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)
+    p = filedialog.askopenfilename(title=title, filetypes=[("CSV", "*.csv"), ("All", "*.*")])
+    root.destroy()
+    return Path(p) if p else None
+
+
+def read(path):
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        first = f.readline()
+    sep = ";" if first.count(";") > first.count(",") else ","
+    return pd.read_csv(path, sep=sep, low_memory=False)
+
+
+new_path = Path(NEW_CSV) if NEW_CSV else pick("Select the REBUILT cohort (Cohort_rebuild.csv)")
+new = read(new_path)
+old_path = Path(OLD_CSV) if OLD_CSV else pick("Select the OLD cohort (CohortMLgeslacht.csv) - Cancel to skip")
+old = read(old_path) if old_path else None
+
+rows = []
+
+
+def add(label, value):
+    rows.append((label, value))
+    print(f"{label:<62}{value}")
+
+
+def pct(x, n):
+    return f"{int(x)} ({100 * x / n:.1f}%)" if n else "n/a"
+
+
+n = len(new)
+print("=" * 90)
+add("NEW cohort: scans", n)
+if ID in new.columns:
+    add("  unique scan IDs", new[ID].nunique())
+    add("  duplicate scan IDs (should be 0)", int(new[ID].duplicated().sum()))
+if "MonsterId" in new.columns:
+    add("  duplicate FBC samples (should be 0)", int(new["MonsterId"].duplicated().sum()))
+if "Pseudo_id" in new.columns:
+    add("  patients", new["Pseudo_id"].nunique())
+for c in ["PE_Probleemlijst", "PE_Medische_diagnose", PE, "script8000", "LE_definitief", "Handmatig"]:
+    if c in new.columns:
+        add(f"  {c}", dict(new[c].astype(str).value_counts(dropna=False)))
+for c, lab in [("d_dimeer48H", "D-dimer within window"), ("creatinine", "creatinine"),
+               ("leeftijd", "age"), ("Geslacht", "sex")]:
+    if c in new.columns:
+        add(f"  {lab} available", pct(new[c].notna().sum(), n))
+if "D_dimer_assay" in new.columns:
+    add("  D-dimer assay", dict(new["D_dimer_assay"].astype(str).value_counts(dropna=False)))
+if "Startmoment_Beeldvorming" in new.columns:
+    d = pd.to_datetime(new["Startmoment_Beeldvorming"], errors="coerce")
+    add("  scan period", f"{d.min():%Y-%m-%d} to {d.max():%Y-%m-%d}")
+
+if "script8000" in new.columns and "LE_definitief" in new.columns:
+    print("\nscript8000 (rows) x LE_definitief (columns):")
+    print(pd.crosstab(new["script8000"].astype(str), new["LE_definitief"].astype(str), dropna=False))
+
+cols = pd.DataFrame({"in_new": pd.Series(True, index=new.columns)})
+cols["new_missing_%"] = (100 * new.isna().mean()).round(1)
+cols["new_dtype"] = new.dtypes.astype(str)
+if old is not None:
+    print("=" * 90)
+    add("OLD cohort: scans", len(old))
+    if ID in old.columns and ID in new.columns:
+        a, b = set(new[ID].dropna()), set(old[ID].dropna())
+        add("  scan IDs in both", len(a & b))
+        add("  only in NEW", len(a - b))
+        add("  only in OLD", len(b - a))
+        both = new[[ID, PE]].merge(old[[ID, PE]], on=ID, suffixes=("_new", "_old")) if PE in old.columns and PE in new.columns else None
+        if both is not None:
+            print("\n" + PE + ": NEW (rows) x OLD (columns), scans in both:")
+            print(pd.crosstab(both[PE + "_new"].astype(str), both[PE + "_old"].astype(str), dropna=False))
+        for c in ["d_dimeer48H", "creatinine", "leeftijd"]:
+            if c in old.columns and c in new.columns:
+                m = new[[ID, c]].merge(old[[ID, c]], on=ID, suffixes=("_new", "_old"))
+                diff = ~np.isclose(m[c + "_new"].astype(float), m[c + "_old"].astype(float), equal_nan=True)
+                add(f"  {c}: differs between new and old (scans in both)", pct(diff.sum(), len(m)))
+    cols["in_old"] = pd.Series(cols.index.isin(old.columns), index=cols.index)
+    only_old = [c for c in old.columns if c not in new.columns]
+    add("  columns only in OLD (n)", len(only_old))
+    cols = pd.concat([cols, pd.DataFrame({"in_new": False, "in_old": True}, index=only_old)])
+columns = cols
+summary = pd.DataFrame(rows, columns=["check", "value"])
+print("=" * 90)
+print("Variables for the Variable Explorer: new, old, summary, columns")
+print("Copy everything above and paste it in the chat (counts only).")
